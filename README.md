@@ -5,21 +5,40 @@ abstract, then reads every shortlisted paper in full before using it.
 
 ## Install on a computer
 
-Needs: Claude Code, Python 3.8+, and git.
+Needs: Claude Code, Python 3.8+, and git. Built and tested on Linux (Ubuntu 24.04).
 
-macOS / Linux:
+### Linux
+
 ```bash
 git clone https://github.com/zaid3727/paper-research ~/.claude/skills/paper-research
 ```
 
-Windows (PowerShell):
+For papers that only exist as PDF, install poppler (gives the best text):
+
+| Distro | Command |
+|---|---|
+| Ubuntu / Debian / Mint / Pop!_OS | `sudo apt install poppler-utils` |
+| Fedora / RHEL / Rocky | `sudo dnf install poppler-utils` |
+| Arch / Manjaro / EndeavourOS | `sudo pacman -S poppler` |
+| openSUSE | `sudo zypper install poppler-tools` |
+| No root access | `pip install --user pypdf` |
+
+### macOS
+
+```bash
+git clone https://github.com/zaid3727/paper-research ~/.claude/skills/paper-research
+brew install poppler
+```
+
+### Windows (PowerShell)
+
 ```powershell
 git clone https://github.com/zaid3727/paper-research "$HOME\.claude\skills\paper-research"
 pip install pypdf
 ```
 
-Optional on macOS / Linux, for better PDF text: `brew install poppler` or
-`sudo apt install poppler-utils` (otherwise `pip install pypdf`).
+Check the install (any OS): `python3 ~/.claude/skills/paper-research/papers.py 1706.03762`
+should print the "Attention Is All You Need" abstract.
 
 Restart Claude Code, then type `/paper-research <topic>` or just ask it to research something.
 
