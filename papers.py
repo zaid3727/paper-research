@@ -310,6 +310,25 @@ def pdf_headings(text):
     return "\n".join(out)
 
 
+def wrap_long_lines(md, limit=1200):
+    """Splits long prose lines at sentence ends so file readers that truncate long lines
+    (e.g. at 2000 chars) never silently drop text. Table rows are left intact."""
+    out = []
+    for line in md.split("\n"):
+        if len(line) <= limit or line.startswith("|"):
+            out.append(line)
+            continue
+        chunk = ""
+        for sent in re.split(r"(?<=[.!?])\s+", line):
+            if chunk and len(chunk) + len(sent) + 1 > limit:
+                out.append(chunk)
+                chunk = sent
+            else:
+                chunk = f"{chunk} {sent}" if chunk else sent
+        out.append(chunk)
+    return "\n".join(out)
+
+
 def outline(md):
     """Section headings with word counts, so a reader can confirm every section was read."""
     lines, secs, cur = md.splitlines(), [], ["(front matter)", 0, 1]
@@ -365,7 +384,7 @@ def fetch_fulltext(rec):
         header = (f"<!-- source: {source} | {rec.get('url', '')} -->\n"
                   f"# {rec.get('title', '')}\n\n")
         with open(md_path, "w") as f:
-            f.write(header + md + "\n")
+            f.write(header + wrap_long_lines(md) + "\n")
     md = open(md_path, errors="ignore").read()
     src = re.search(r"<!-- source: ([^|]+)", md)
     secs = outline(md)
