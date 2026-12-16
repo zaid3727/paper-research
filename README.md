@@ -30,6 +30,14 @@ curl -fsSL https://raw.githubusercontent.com/zaid3727/paper-research/main/instal
 Run the same line again to update. To uninstall:
 `curl -fsSL https://raw.githubusercontent.com/zaid3727/paper-research/main/install.sh | bash -s -- --uninstall`
 
+**Prefer not to pipe a script into bash?** Install manually instead (update with `git pull` in that folder):
+
+```bash
+git clone https://github.com/zaid3727/paper-research ~/.claude/skills/paper-research
+```
+
+Optionally add the `papers` command: `ln -s ~/.claude/skills/paper-research/papers.py ~/.local/bin/papers`
+
 For papers that only exist as PDF, install poppler (the installer tells you if it's missing):
 
 | System | Command |
