@@ -15,7 +15,10 @@ with an honest quality verdict on each paper.
 - Blocked or paywalled papers are listed as "not used"; it never tries to get around a check.
 
 **Cost:** reading in full uses about **100k tokens per paper** (a 10-paper review is roughly
-1M tokens). Shortlisting first keeps that to the papers that matter.
+1M tokens). To keep that affordable, each paper is read by its own **Sonnet** subagent (cheaper per
+token, and about 40% faster than Opus in testing); the main model only does a short critical pass
+on each paper's notes, metrics and results. Shortlisting first keeps reading to the papers that
+matter.
 
 ## Install
 
