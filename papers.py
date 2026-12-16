@@ -15,10 +15,11 @@ Sources:
   arXiv IDs/URLs   -> arXiv API, one batched request (no browser needed)
   everything else  -> landing pages fetched concurrently (plain HTTP, no browser), reading the
                       citation_* meta tags most publishers expose (ACL, PMLR, NeurIPS, ACM...)
-Pages behind a human-verification check (OpenReview, Semantic Scholar...) are reported as
-BLOCKED: open those in the built-in browser so the user can pass the check themselves.
+Problems are reported per paper, never as a crash: BLOCKED (human-verification page, e.g.
+OpenReview), BLOCKED or PAYWALLED (HTTP 401-403), RATE-LIMITED, or arXiv API unreachable.
+For blocked or paywalled papers, download the PDF in a browser and pass its local path.
 """
-import argparse, json, os, re, shutil, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import argparse, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
@@ -96,13 +97,29 @@ def norm_title(t):
     return re.sub(r"[^a-z0-9]", "", t.lower())
 
 
+def arxiv_api(params, tries=3):
+    """Queries the arXiv API, retrying on rate limits and timeouts (arXiv asks for ~3 s between
+    calls). Raises after the last try; callers turn that into per-paper errors."""
+    url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(params)
+    for attempt in range(tries):
+        try:
+            body, _ = http_get(url, timeout=30)
+            return ET.fromstring(body)
+        except (urllib.error.URLError, TimeoutError, ET.ParseError) as e:
+            retryable = not isinstance(e, urllib.error.HTTPError) or e.code in (429, 500, 502, 503)
+            if attempt == tries - 1 or not retryable:
+                raise
+            time.sleep(3 * (attempt + 1))
+
+
 def fetch_arxiv(ids):
     if not ids:
         return []
-    url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(
-        {"id_list": ",".join(ids), "max_results": len(ids)})
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    root = ET.fromstring(urllib.request.urlopen(req, timeout=30).read())
+    try:
+        root = arxiv_api({"id_list": ",".join(ids), "max_results": len(ids)})
+    except Exception as e:
+        return [{"id": f"arXiv:{i}", "url": f"https://arxiv.org/abs/{i}",
+                 "error": f"arXiv API unreachable ({e}); try again in a minute"} for i in ids]
     ns = {"a": "http://www.w3.org/2005/Atom"}
     out = []
     for e in root.findall("a:entry", ns):
@@ -123,20 +140,30 @@ def fetch_arxiv(ids):
 
 
 def fetch_page(url):
-    blocked = {"id": url, "url": url,
-               "error": "BLOCKED by a human-verification page — open it in a browser and pass the check, "
-                        "or download the PDF and pass its local path"}
+    def err(msg):
+        return {"id": url, "url": url, "error": msg}
+    check = err("BLOCKED by a human-verification page: open it in a browser and pass the check, "
+                "or download the PDF and pass its local path")
     try:
         body, final = http_get(url, timeout=45)
     except urllib.error.HTTPError as e:
-        return blocked if e.code in (403, 429, 503) else {"id": url, "url": url, "error": f"HTTP {e.code}"}
+        if e.code in (401, 402, 403):
+            return err(f"BLOCKED or PAYWALLED (HTTP {e.code}): open it in a browser (log in if your "
+                       "library has access), download the PDF and pass its local path")
+        if e.code in (429, 503):
+            return err(f"RATE-LIMITED (HTTP {e.code}): wait a few minutes and retry")
+        return err(f"HTTP {e.code}")
     except Exception as e:
-        return {"id": url, "url": url, "error": f"fetch failed: {e}"}
+        return err(f"fetch failed: {e}")
     p = PaperPage()
     p.feed(body.decode("utf-8", "ignore"))
     rec = {"id": url, "url": url, **p.record()}
-    if any(mk in " ".join(p.text).lower() for mk in BLOCK_MARKERS) or not rec["title"]:
-        return blocked
+    if any(mk in " ".join(p.text).lower() for mk in BLOCK_MARKERS):
+        return check
+    if not rec["title"]:
+        return err("NO METADATA: the page has no paper details without JavaScript or a login "
+                   "(e.g. IEEE Xplore), or it is not a paper page. Open it in a browser, download the "
+                   "PDF and pass its local path")
     if rec["pdf"]:
         rec["pdf"] = urllib.parse.urljoin(final, rec["pdf"])
     return rec
@@ -383,9 +410,10 @@ def fetch_fulltext(rec):
             source = "PDF text (check tables and two-column passages against the PDF)"
         header = (f"<!-- source: {source} | {rec.get('url', '')} -->\n"
                   f"# {rec.get('title', '')}\n\n")
-        with open(md_path, "w") as f:
+        with open(md_path, "w", encoding="utf-8") as f:
             f.write(header + wrap_long_lines(md) + "\n")
-    md = open(md_path, errors="ignore").read()
+    with open(md_path, encoding="utf-8", errors="ignore") as f:
+        md = f.read()
     src = re.search(r"<!-- source: ([^|]+)", md)
     secs = outline(md)
     lines = [f"{md_path} ({len(md.split())} words, {md.count(chr(10)) + 1} lines; {src.group(1).strip() if src else ''})"]
@@ -395,10 +423,11 @@ def fetch_fulltext(rec):
 
 def search_arxiv(query, n):
     """Relevance-ranked arXiv search; returns IDs for the normal metadata path."""
-    url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(
-        {"search_query": "all:" + query, "max_results": n, "sortBy": "relevance"})
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    root = ET.fromstring(urllib.request.urlopen(req, timeout=30).read())
+    try:
+        root = arxiv_api({"search_query": "all:" + query, "max_results": n, "sortBy": "relevance"})
+    except Exception as e:
+        print(f"warning: arXiv search failed ({e}); continuing with the other inputs", file=sys.stderr)
+        return []
     ns = {"a": "http://www.w3.org/2005/Atom"}
     return [re.search(r"(\d{4}\.\d{4,5})", e.findtext("a:id", "", ns)).group(1)
             for e in root.findall("a:entry", ns) if re.search(r"\d{4}\.\d{4,5}", e.findtext("a:id", "", ns))]
@@ -414,10 +443,14 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--max-abstract", type=int, default=0, help="truncate abstracts (0 = full)")
     a = ap.parse_args()
+    # Papers contain math, Greek letters and symbols; never let a cp1252 console crash on them.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     items = list(a.items)
     if a.file:
-        src = sys.stdin if a.file == "-" else open(a.file)
+        src = sys.stdin if a.file == "-" else open(a.file, encoding="utf-8")
         items += [l.strip() for l in src if l.strip() and not l.lstrip().startswith("#")]
     if a.search:
         items += search_arxiv(a.search, a.n)

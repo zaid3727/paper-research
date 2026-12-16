@@ -10,7 +10,7 @@ the answer unless that paper was read in full.** If a paper can't be read in ful
 paywalled), say so and leave it out of the findings, or list it as "abstract only, not used".
 
 Tool: `papers.py` in this skill's folder. Run it as
-`python3 ~/.claude/skills/paper-research/papers.py ...` (on Windows: `python "$HOME/.claude/skills/paper-research/papers.py" ...`).
+`python3 ~/.claude/skills/paper-research/papers.py ...` (on Windows: `py "$HOME/.claude/skills/paper-research/papers.py" ...`, or `python`).
 Below, `papers` means that command; run it with `-h` for options. It needs only Python 3; for
 PDF-only papers it also needs `pdftotext` (poppler) or `pip install pypdf` and says so if neither
 is present. arXiv metadata comes from the arXiv API, other sites from their landing pages;
